@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: authentication, duplicate registration and verification restrictions
+ok 1 - authentication, duplicate registration and verification restrictions
+  ---
+  duration_ms: 433.202795
+  type: 'test'
+  ...
+# Subtest: dynamic campus date, future validation and draft save
+ok 2 - dynamic campus date, future validation and draft save
+  ---
+  duration_ms: 239.250182
+  type: 'test'
+  ...
+# Subtest: admin edit, reversible decisions, delete and audit
+ok 3 - admin edit, reversible decisions, delete and audit
+  ---
+  duration_ms: 262.736249
+  type: 'test'
+  ...
+# Subtest: matching notifications and direct collection with consent, both confirmations and linked resolution
+ok 4 - matching notifications and direct collection with consent, both confirmations and linked resolution
+  ---
+  duration_ms: 238.517197
+  type: 'test'
+  ...
+# Subtest: rejected/approved claim reversal safely releases report
+ok 5 - rejected/approved claim reversal safely releases report
+  ---
+  duration_ms: 234.050452
+  type: 'test'
+  ...
+# Subtest: office OTP: privacy, attempts, expiration, regeneration, single-use, manual fallback
+ok 6 - office OTP: privacy, attempts, expiration, regeneration, single-use, manual fallback
+  ---
+  duration_ms: 291.198852
+  type: 'test'
+  ...
+# Subtest: file persistence, logout/login and recovery
+ok 7 - file persistence, logout/login and recovery
+  ---
+  duration_ms: 494.41312
+  type: 'test'
+  ...
+# Subtest: production admin bootstrap is private and does not overwrite existing users
+ok 8 - production admin bootstrap is private and does not overwrite existing users
+  ---
+  duration_ms: 85.146788
+  type: 'test'
+  ...
+# Subtest: student drafts remain private until submitted; stationery accepted
+ok 9 - student drafts remain private until submitted; stationery accepted
+  ---
+  duration_ms: 243.770295
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2642.779452
