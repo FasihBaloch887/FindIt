@@ -1,138 +1,118 @@
-# FindIt – Campus Lost & Found System
+# FindIt: Campus Lost & Found System
 
-## Quick project map (for viva)
+FindIt helps university students return lost belongings. Students report lost and found items, the system suggests matches, an administrator checks who the real owner is, and both students confirm the handover.
 
-This project is divided into two clear application folders:
+Live site: https://find-it-ghin.vercel.app
 
-- `frontend/` – React user interface, pages, reusable components, API client, and CSS.
-- `backend/` – Node.js + Express API, authentication, validation, report/claim/admin logic, and database storage.
-- `api/` – the small Vercel serverless entry point that forwards online API requests to the Express app.
-- `tests/` – automated backend workflow tests.
-- `design-reference/` – original design screenshots.
+## Technology
 
-### Where to find each feature
+| Part | Used for |
+|---|---|
+| React 18 + Vite | User interface (`frontend/`) |
+| Node.js 22 + Express | API and business rules (`backend/`) |
+| MongoDB Atlas | Database |
+| Vercel | Hosting; `api/` contains its small entry files |
 
-| Feature | File | What it does |
-|---|---|---|
-| Main navigation and page switching | `frontend/src/App.jsx` | Controls the active page, login state, and data loading. |
-| Login, registration, profile | `frontend/src/pages/Account.jsx` | Student/admin account screens and profile actions. |
-| Lost/found reports | `frontend/src/pages/Reports.jsx` | Report forms, browsing, report details, and drafts. |
-| Claims and collections | `frontend/src/pages/Claims.jsx` | Claim verification and item handover screens. |
-| Admin panel | `frontend/src/pages/Admin.jsx` | Admin dashboard and management actions. |
-| Reusable UI | `frontend/src/components/` | Buttons, cards, fields, layout, and navigation. |
-| Frontend API connection | `frontend/src/api.js` | Sends requests to `/api/...` and stores the login token. |
-| Express app and API middleware | `backend/app.js` | Receives API requests and returns JSON responses. |
-| Business rules and API actions | `backend/core.js` | Authentication, reports, matching, claims, handover, and admin rules. |
-| Database storage | `backend/store.js` | Local demo/file storage and MongoDB Atlas storage. |
-| Local backend start | `backend/index.js` | Starts Express during local development. |
-| Vercel API entry | `api/[...route].js` | Connects Vercel requests to `backend/app.js`. |
+## Main features
 
-**Note about line counts:** the main feature files are formatted so code is readable and searchable. Small files such as reusable UI components or the Vercel entry point are intentionally short; adding empty lines just to reach 200 lines would make the project less professional.
+- One account per university email and student ID, verified by an administrator
+- Lost and found reports with photos, drafts, search and filters
+- Automatic match suggestions
+- Ownership claims with private proof
+- Direct or campus-office collection, with WhatsApp contact after both students agree
+- Admin panel for reports, claims, students, support contact and the audit log
 
----
+## Where is everything?
 
-# FindIt 2.0 — Campus Lost & Found Management System
+| Feature | File |
+|---|---|
+| Page switching, login state, data loading | `frontend/src/App.jsx` |
+| Landing page, sign-in, dashboard, profile | `frontend/src/pages/Account.jsx` |
+| Report form, browse, item details | `frontend/src/pages/Reports.jsx` |
+| Claims and collections | `frontend/src/pages/Claims.jsx` |
+| Admin panel | `frontend/src/pages/Admin.jsx` |
+| Help page | `frontend/src/pages/Help.jsx` |
+| Shared layout and components | `frontend/src/components/` |
+| Requests to the API | `frontend/src/api.js` |
+| Express app | `backend/app.js` |
+| All rules: accounts, reports, matching, claims, admin | `backend/core.js` |
+| Database storage | `backend/store.js` |
+| Automated tests | `tests/` |
 
-A semester-scale MERN application revised from the original FindIt screenshot-based design. The original purple/light theme and React component structure are retained, with new management and collection controls. Design screenshots are in `design-reference/`.
+## Run it on your computer
 
-## Quick start on Windows (local demonstration, no MongoDB installation)
-
-Use Node.js 22 LTS or another compatible Node 22+ release. Extract this ZIP to a NEW folder. Open the `FindIt` directory (the one containing package.json) in VS Code. Open a PowerShell terminal and run:
+Install Node.js 22 or newer, open this folder in a terminal and run (Windows PowerShell):
 
 ```powershell
 npm.cmd install
 Copy-Item .env.example .env
-$env:DATA_MODE = 'file'; $env:SEED_DEMO = 'true'; npm.cmd run dev
+npm.cmd run dev
 ```
 
-Open http://localhost:5173. Keep the terminal open. If port 5173 or 5000 is busy, stop the previous FindIt server first. If your npm version blocks esbuild installation scripts, inspect the warning and approve the known esbuild dependency according to that npm version. Run `npm.cmd install` again if required.
+Open http://localhost:5173. This demo mode needs no database; it saves data in `backend/data/`.
 
-Local demonstration accounts (NOT production):
+Demo accounts, which exist only on your computer and never on the live site:
 
 | Role | Email | Password |
 |---|---|---|
-| Owner student | student@uol.edu.pk | Student123! |
-| Finder student | finder@uol.edu.pk | Finder123! |
+| Owner | student@uol.edu.pk | Student123! |
+| Finder | finder@uol.edu.pk | Finder123! |
 | Administrator | admin@uol.edu.pk | Admin123! |
 
-Use separate browser profiles or normal/incognito/another browser to sign into all three simultaneously. Local demo seeds only a new empty workspace. Existing local data in the old project is not copied automatically; this ZIP contains source code, not your previous private records. Keep the old folder as a backup. Data is persisted at `backend/data/workspace.json` and is ignored by Git.
+## Demonstration
 
-## Demonstration workflow
+Use three browser profiles so that all three accounts stay signed in.
 
-1. Register with an allowed university domain, unique student ID, phone number, matching password; admin verifies identity under Manage students. Email proof is optional until a provider is configured. Domain validation is not proof of university enrollment; admin must verify the actual person.
-2. Owner reports a lost item; finder reports a corresponding found item. Date/time is Pakistan time and cannot be in the future. Drafts auto-save after a brief pause in typing or with Save draft. Wait for the saved message before closing a form.
-3. Administrator opens Manage reports. Select an item and enter a reason; approve, reject, edit, delete (soft removal), return to pending or reopen a completed case with audit history. Physical custody/partial handover is protected against unsafe reversals. Students see published items only.
-4. When two published reports match at least 70%, both accounts receive a possible-match notification. Criteria: category 25%, name 30%, location 20%, description 15%, incident date 10%. A matching score is not proof of ownership.
-5. Owner opens the published found report, submits a claim with private identifying details, selects their existing published lost report if applicable, and chooses pickup preference. Admin compares the claimant's evidence with the finder's private details and approves or rejects.
-6. After approval, owner opens My Claims and finder opens Collections. For direct collection both choose Direct and explicitly consent to sharing contact numbers. Add numbers in Profile first (use your own authorized test contacts; don't call unknown numbers). Phone/WhatsApp links become available privately. Meet in a safe campus location. Each participant confirms the actual exchange. Only after both confirm are the found report and explicitly linked lost report resolved.
-7. Alternatively both choose Campus office (local demo enabled, online disabled unless explicitly authorized). Admin confirms deposit; owner receives a six-digit code in the dashboard, valid for 24 hours. Admin can verify it or use university ID and record a manual handover. Owner can regenerate after 30 seconds; old code invalidated; five incorrect attempts require regeneration. A collection OTP is never required for direct collection. The actual office must agree to operate this service.
-8. Logout and log in from another browser; saved data and updated status remain. Logged-in pages refresh roughly every 10 seconds while visible; no private data polling after logout. Local file mode shares records across browsers using the same running server. For different devices on the internet, deploy with Atlas below.
+1. A new student registers. The administrator verifies them in **Manage students**.
+2. The owner reports a lost item and the finder reports the same item as found, with a private detail.
+3. The administrator approves both reports. Both students receive a possible-match notification.
+4. The owner opens the found item, selects **This is mine** and writes a private detail.
+5. The administrator compares both private details and approves the claim.
+6. Both students choose **Meet directly** and agree to share their number. The WhatsApp button appears.
+7. Both confirm the handover, and both reports become **Resolved**. If one student never confirms, the administrator can complete or cancel the collection.
 
-## GitHub and Vercel + Atlas deployment (setup still required)
+## Important rules
 
-Do not publish the `.env` file, `node_modules`, local workspace JSON, or live personal data. `.gitignore` already excludes them. The committed `.env.example` contains no real secrets. If your teacher only needs the code, a private GitHub repository with teacher access is preferable. Review the design screenshots before uploading to ensure they do not contain private information.
+- **Matching:** category 25%, name 30%, location 20%, description 15%, date 10%. Students are notified from 70%.
+- **Accounts:** a second registration with the same email or student ID is refused. The same account can be signed in on several devices.
+- **Verification:** unverified accounts can save drafts only.
+- **Passwords** are stored as salted scrypt hashes, never as text. Login tokens and recovery codes are hashed too.
+- **Wrong passwords:** 8 wrong attempts block that account from that network address for 10 minutes. Other students are not affected.
+- **Phone numbers** are visible to the other student only after claim approval and consent from both.
+- **Photos** are compressed in the browser and stored in their own collection.
 
-### 1. MongoDB Atlas
+## Database collections
 
-Create a project and cluster at https://www.mongodb.com/atlas. Create a dedicated database user with read/write access only to the FindIt database. Configure permitted network access for your Vercel deployment (for a temporary classroom demo, Atlas may require broader IP allowlisting for dynamic egress; use strong credentials, restricted DB privileges, TLS, and review the network exposure). Copy the application connection string. URL-encode special characters in the password. Do not send or commit the real connection string.
+| Collection | Content |
+|---|---|
+| `workspace` | One document with users, reports, claims, notifications, sessions and the audit log. Every save checks a revision number, so two people saving together never overwrite each other. |
+| `photos` | One document per photo |
+| `login_attempts` | Wrong-password counters, deleted automatically after 10 minutes |
 
-### 2. GitHub
+The `workspace` document accepts student data up to 12 MB (thousands of text records). Sign-in and admin work continue after that. A much larger system would use a separate collection for each type of record.
 
-Create a repository named `findit-campus` on https://github.com. Open the extracted `FindIt` folder. With Git installed, initialize and commit:
+## Online deployment
 
-```powershell
-git init
-git add .
-git status
-git commit -m "FindIt 2.0 campus lost and found"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/findit-campus.git
-git push -u origin main
-```
-
-Replace YOUR-USERNAME with your real GitHub username. If you already initialized a repository, inspect `git remote -v` instead of adding origin twice. Ensure `.env` and `backend/data/` are not staged. If Git requests authentication use the supported GitHub sign-in flow.
-
-### 3. Vercel
-
-Sign in at https://vercel.com and import the GitHub repository. Choose project root containing package.json, framework Vite, build command `npm run build`, output `frontend/dist`. If Vercel dashboard has an Output Directory override, change it from `client/dist` to `frontend/dist`. `vercel.json` includes these settings; `api/[...route].js` exports the Express application as a function. React uses relative `/api/...` requests, so frontend and API remain same-origin. The local `backend/index.js` starts a normal Express listener only for local development.
-
-In Vercel Settings > Environment Variables configure:
+Vercel deploys the `main` branch automatically. Set these in Vercel under **Settings > Environment Variables**:
 
 | Name | Value |
 |---|---|
-| DATA_MODE | mongo |
-| SEED_DEMO | false |
-| MONGO_URI | actual Atlas connection string (secret) |
-| MONGO_DB | findit |
-| UOL_EMAIL_DOMAINS | exact official student email domain(s), comma separated |
-| ADMIN_EMAIL | real authorized university admin email |
-| ADMIN_PASSWORD | a new unique strong password, 12+ characters and letters/numbers |
-| ADMIN_RECOVERY_CODE | optional, private random recovery value of 24+ characters |
-| CAMPUS_OFFICE_ENABLED | false until university authorizes this service |
-| RESEND_API_KEY | optional email provider key (secret) |
-| EMAIL_FROM | optional verified sender address in your Resend account |
+| `DATA_MODE` | `mongo` |
+| `SEED_DEMO` | `false` |
+| `MONGO_URI` | Atlas connection string (secret) |
+| `MONGO_DB` | `findit` |
+| `UOL_EMAIL_DOMAINS` | allowed student email domains, separated by commas |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first administrator; the password needs 12 or more characters |
+| `ADMIN_RECOVERY_CODE` | optional, 24 or more random characters |
+| `CAMPUS_OFFICE_ENABLED` | `true` only when the campus office takes part |
+| `RESEND_API_KEY`, `EMAIL_FROM` | optional, for email verification codes |
 
-Example allowed domain defaults are `uol.edu.pk,student.uol.edu.pk`; verify actual UOL student address format with the university before going live. Admin bootstrap creates the admin once in the database; changing its password environment variable does not overwrite existing passwords. Configure the optional recovery value before the initial admin creation. Local demo seed is explicitly blocked on Vercel. Never publish admin credentials in GitHub, a README, public login page, or public issue.
+The administrator sets the public WhatsApp number on the admin dashboard. Never put real passwords or the connection string in GitHub.
 
-Deploy. Open the generated HTTPS URL and check `/api/health`. Login using the private admin credentials. Register two authorized test students, verify them in the admin panel, and complete the demonstration workflow. Redeploy after environment changes. GitHub pushes can trigger redeployment.
+## Tests
 
-### 4. Optional real email verification
+```powershell
+npm.cmd test
+```
 
-The Profile page can request a six-digit email verification code through Resend when a verified sending domain/address and `RESEND_API_KEY` are configured. Code expires after 10 minutes; five failed attempts require a new one. This confirms access to the inbox; admin separately confirms university identity. If no provider is configured, manual admin verification remains available. Password recovery uses a private one-time recovery code shown during registration (save it securely); reset rotates it and invalidates all sessions. Email delivery is not required for collection OTP: those codes are shown only to the claimant in the dashboard.
-
-## Technology and important source files
-
-- React reusable components: `frontend/src/components/` (Layout, Card, Button, Field, ItemList).
-- React pages: `frontend/src/pages/` (Account, Reports, Claims, Admin).
-- Client navigation and polling: `frontend/src/App.jsx`; API calls and bearer sessions: `frontend/src/api.js`.
-- `backend/core.js`: authentication, validation, access control, CRUD, matching, collection state, audit logs.
-- `backend/store.js`: memory/file test and local demo; MongoDB optimistic revision transaction for classroom-sized workspace.
-- `backend/app.js`: Express API, JSON validation, no-cache responses, best-effort local-instance request throttling.
-- `api/[...route].js`: Vercel serverless adapter.
-- `tests/workflow.test.js`: automated backend logic tests.
-
-## Test results and limitations
-
-Run `npm.cmd test`. Nine test cases passed in Node 22 after the folder and readability refactor, exercising authentication, duplicate IDs and email, verification, server date validation, draft persistence, report CRUD and reversals, matching notifications, consent, both confirmation paths, OTP expiry/regeneration and manual handover, recovery, and admin bootstrap. All eight JSX source files parsed successfully after formatting. The npm registry was inaccessible in the authoring environment (DNS EAI_AGAIN); therefore dependency install, Vite production build, real browser interaction/responsive rendering, Express HTTP integration, Atlas connection, Vercel routing, and real email delivery were NOT verified. This refactored ZIP is a new source copy and is not automatically pushed to your GitHub repository. After copying it into your project and pushing the changes, Vercel will redeploy. The previous live health-check was successful, but the registration API 404 reported during testing still needs a fresh browser/API smoke test after this update. Complete browser and cloud smoke tests before submitting.
-
-This is a classroom-scale implementation, not an institution-wide audited production service. The original MongoDB aggregate storage model uses a 12 MB workspace safety limit and compressed inline images (120 KB each); for a real university-wide rollout, migrate to separate indexed collections and object storage, distributed rate limiting, secure cookie sessions, monitored email delivery and formal privacy/retention controls. Admin report deletion is logical removal for auditing; completed handover records are protected. Account archive disables login and retains identity/audit records for accountability. Optional office service and email provider require real authorization/configuration. Current local file mode does not migrate to the cloud automatically; use a fresh Atlas database for the demonstration and do not upload private local records to GitHub.
+To run the improvement tests on a real MongoDB as well, set `TEST_MONGO_URI`. They create and delete temporary databases, so never use the live connection string.

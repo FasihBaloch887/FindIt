@@ -4,6 +4,8 @@ import { randomUUID, randomBytes, randomInt, scryptSync, timingSafeEqual, create
 export const categories = [
     'Electronics', 'Bags', 'Books', 'Stationery', 'Clothing', 'ID cards', 'Keys', 'Other'
 ];
+// Fair-use limits that keep one account from filling the shared workspace.
+const MAX_DRAFTS = 20, MAX_OPEN_REPORTS = 100, MAX_NOTIFICATIONS = 100, MAX_AUDIT = 3000;
 const now = () => new Date().toISOString(), uid = () => randomUUID();
 const hashToken = s => createHash('sha256').update(String(s)).digest('hex');
 const passwordHash = (p, s = randomBytes(16).toString('hex')) => s + ':' + scryptSync(p, s, 64).toString('hex');
@@ -14,9 +16,9 @@ const verify = (p, h) => {
     const a = Buffer.from(expected || '', 'hex'), b = Buffer.from(passwordHash(p, s).split(':')[1], 'hex');
     return a.length === b.length && timingSafeEqual(a, b);
 };
-const fail = (status, message) => {
+const fail = (status, message, wrongSecret = false) => {
     throw Object.assign(new Error(message), {
-        status
+        status, wrongSecret
     });
 };
 const clean = (v, max = 500) => typeof v === 'string' ? v.trim().slice(0, max) : '';
@@ -43,12 +45,23 @@ const publicUser = ({ id, name, email, contact, studentId, role, verified, email
     id, name, email, contact, studentId, role, verified, emailVerified: !!emailVerified, suspended: !!suspended, archived: !!deletedAt
 });
 const publicItem = ({ owner, privateDetail, deletedAt, ...item }) => item;
-const note = (d, userId, text) => d.notifications.unshift({
-    id: uid(), userId, text, read: false, createdAt: now()
-});
-const audit = (d, u, id, decision, reason = '') => d.audit.unshift({
-    id: uid(), adminId: u.id, recordId: id, decision, reason, createdAt: now()
-});
+// link is an optional page (for example "item/FI-123") opened when the notification is clicked.
+const note = (d, userId, text, link = '') => {
+    d.notifications.unshift({
+        id: uid(), userId, text, link, read: false, createdAt: now()
+    });
+    const mine = d.notifications.filter(x => x.userId === userId);
+    if (mine.length > MAX_NOTIFICATIONS) {
+        const old = new Set(mine.slice(MAX_NOTIFICATIONS).map(x => x.id));
+        d.notifications = d.notifications.filter(x => !old.has(x.id));
+    }
+};
+const audit = (d, u, id, decision, reason = '') => {
+    d.audit.unshift({
+        id: uid(), adminId: u.id, recordId: id, decision, reason, createdAt: now()
+    });
+    d.audit.length = Math.min(d.audit.length, MAX_AUDIT);
+};
 const makeSession = (d, user, remember) => {
     const token = randomBytes(32).toString('hex');
     d.sessions = d.sessions.filter(x => x.expires > Date.now());
@@ -102,9 +115,23 @@ function publishMatches(d, x) {
         if (d.matches.includes(key))
             continue;
         d.matches.push(key);
-        note(d, x.owner, `Possible match (${score}%): ${other.name} · ${other.id}`);
-        note(d, other.owner, `Possible match (${score}%): ${x.name} · ${x.id}`);
+        note(d, x.owner, `Possible match (${score}%): ${other.name} · ${other.id}`, 'item/' + other.id);
+        note(d, other.owner, `Possible match (${score}%): ${x.name} · ${x.id}`, 'item/' + x.id);
     }
+}
+// Photos live in their own collection; a report keeps only the photo ID.
+// The ID is a hash of owner + content, so saving the same photo twice stores it once.
+const photoValid = p => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p) && p.length <= 160000;
+const photoKey = (userId, data) => hashToken(userId + ':' + data);
+// Reads the photo choice from a request: undefined keeps the current photo, '' removes it.
+function photoField(body, userId, current = '') {
+    if (body.photo === undefined)
+        return current;
+    if (!body.photo)
+        return '';
+    if (typeof body.photo !== 'string' || !photoValid(body.photo))
+        fail(400, 'Use a compressed PNG, JPG or WebP image under 120 KB.');
+    return photoKey(userId, body.photo);
 }
 function fields(body, draft = false) {
     const type = body.type;
@@ -113,7 +140,7 @@ function fields(body, draft = false) {
     ].includes(type))
         fail(400, 'Invalid report type.');
     const x = {
-        type, name: clean(body.name, 120), category: clean(body.category, 40), location: clean(body.location, 150), date: clean(body.date, 50), description: clean(body.description, 2000), privateDetail: clean(body.privateDetail, 1000), photo: typeof body.photo === 'string' ? body.photo : ''
+        type, name: clean(body.name, 120), category: clean(body.category, 40), location: clean(body.location, 150), date: clean(body.date, 50), description: clean(body.description, 2000), privateDetail: clean(body.privateDetail, 1000)
     };
     if (!draft) {
         required(x.name, 'Enter item name.');
@@ -123,8 +150,6 @@ function fields(body, draft = false) {
         incidentDate(x.date);
         required(x.description, 'Enter a description.');
     }
-    if (x.photo && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x.photo) || x.photo.length > 160000))
-        fail(400, 'Use a compressed PNG, JPG or WebP image under 120 KB.');
     return x;
 }
 // Claim and handover helpers shared by student and admin actions.
@@ -153,7 +178,7 @@ function closeClaims(d, x, reason) {
         release(d, c);
         c.status = 'Rejected';
         c.reason = reason;
-        note(d, c.userId, `Claim ${c.id} closed: ${reason}`);
+        note(d, c.userId, `Claim ${c.id} closed: ${reason}`, 'claims');
     }
 }
 function finish(d, c, actor) {
@@ -180,7 +205,7 @@ function claimView(d, c, u) {
         ...rest, ...(isOwner || isAdmin ? {
             detail
         } : {}), item: item ? {
-            ...publicItem(item), photo: ''
+            ...publicItem(item)
         } : {
             id: c.itemId, name: 'Deleted report', status: 'Deleted'
         }, student: owner?.name, finder: finder?.name, side: isOwner ? 'owner' : 'finder', officeEnabled: officeEnabled(), ...(isAdmin ? {
@@ -194,6 +219,9 @@ function claimView(d, c, u) {
         } : {}),
     };
 }
+const decisionText = {
+    CompleteCollection: 'Collection completed by admin', CancelCollection: 'Collection cancelled by admin', VerifyCode: 'Item collected', ManualHandover: 'Item collected after ID check', Deposit: 'Item received at the campus office'
+};
 function generateCode(c) {
     c.otp = {
         code: String(randomInt(100000, 1000000)), expires: Date.now() + 86400000, attempts: 0
@@ -252,13 +280,13 @@ export async function seed(store) {
             ]
         ])
             d.items.push({
-                id, name, category, location, status, date, type: 'found', owner: 'finder-demo', description: `${name} found at ${location}.`, photo: '', privateDetail: 'Demo identifying detail', createdAt: now()
+                id, name, category, location, status, date, type: 'found', owner: 'finder-demo', description: `${name} found at ${location}.`, photoId: '', privateDetail: 'Demo identifying detail', createdAt: now()
             });
     });
 }
 // Main API controller: maps each HTTP request to the relevant feature.
 export function createApi(store) {
-    return async function dispatch(method, url, body = {}, token = '') {
+    return async function dispatch(method, url, body = {}, token = '', ip = 'local') {
         const path = new URL(url, 'http://localhost').pathname.replace(/\/$/, '');
         const parts = path.split('/').filter(Boolean);
         if (parts.shift() !== 'api')
@@ -279,6 +307,7 @@ export function createApi(store) {
             if (u.role !== 'admin' && !u.verified)
                 fail(403, 'Your university account is awaiting administrator verification.');
         };
+        const findStudent = email => u => u.email === email && !u.deletedAt;
         const findItem = (d, i) => d.items.find(x => x.id === i && x.status !== 'Deleted') || fail(404, 'Item not found.');
         const visible = (x, u, d) => x.status === 'Draft' ? x.owner === u.id : (x.status === 'Published' || u.role === 'admin' || x.owner === u.id || d.claims.some(c => c.itemId === x.id && c.userId === u.id));
         // READ requests: health, profile, reports, claims, notifications, and admin views.
@@ -292,6 +321,11 @@ export function createApi(store) {
                     now: now(), campusTime: campusTime()
                 };
             const d = await store.read();
+            // Public: the support number that the administrator chose to publish.
+            if (resource === 'support')
+                return {
+                    whatsapp: d.settings?.whatsapp || '', email: d.settings?.email || ''
+                };
             const u = auth(d);
             if (resource === 'me')
                 return {
@@ -305,19 +339,31 @@ export function createApi(store) {
                 const x = findItem(d, id);
                 if (!visible(x, u, d))
                     fail(404, 'Item not found.');
+                if (x.owner !== u.id)
+                    verified(u);
                 return {
-                    ...publicItem(x), ...(x.owner === u.id || u.role === 'admin' ? {
+                    ...publicItem(x), photo: x.photoId ? await store.getPhoto(x.photoId) : x.photo || '', ...(x.owner === u.id || u.role === 'admin' ? {
                         privateDetail: x.privateDetail
                     } : {}), mine: x.owner === u.id
                 };
             }
-            if (resource === 'items')
+            if (resource === 'items') {
+                verified(u);
                 return d.items.filter(x => x.status === 'Published').map(x => ({
-                    ...publicItem(x), photo: '', mine: x.owner === u.id
+                    ...publicItem(x), mine: x.owner === u.id
                 }));
+            }
+            if (resource === 'photos' && id) {
+                const x = d.items.find(x => x.photoId === id && x.status !== 'Deleted' && visible(x, u, d)) || fail(404, 'Photo not found.');
+                if (x.owner !== u.id)
+                    verified(u);
+                return {
+                    photo: await store.getPhoto(id)
+                };
+            }
             if (resource === 'reports')
                 return d.items.filter(x => x.owner === u.id && x.status !== 'Deleted').map(x => ({
-                    ...publicItem(x), photo: '', privateDetail: x.privateDetail, mine: true
+                    ...publicItem(x), privateDetail: x.privateDetail, mine: true
                 }));
             if (resource === 'claims')
                 return d.claims.filter(c => c.userId === u.id).map(c => claimView(d, c, u));
@@ -336,28 +382,54 @@ export function createApi(store) {
                 if (id === 'reports')
                     return d.items.filter(x => ![
                         'Draft', 'Deleted'
-                    ].includes(x.status)).map(x => ({
-                        ...x, photo: ''
-                    }));
+                    ].includes(x.status));
                 if (id === 'audit')
                     return d.audit.slice(0, 200);
                 if (id === 'stats')
                     return {
                         total: d.items.filter(x => ![
                             'Draft', 'Deleted'
-                        ].includes(x.status)).length, pending: d.items.filter(x => x.status === 'Pending').length, open: d.claims.filter(active).length, returned: d.items.filter(x => x.status === 'Resolved').length
+                        ].includes(x.status)).length, pending: d.items.filter(x => x.status === 'Pending').length, open: d.claims.filter(active).length, returned: d.items.filter(x => x.status === 'Resolved').length, unverified: d.users.filter(x => x.role === 'student' && !x.verified && !x.suspended).length
                     };
             }
             fail(404, 'Endpoint not found.');
         }
-        const result = await store.transact(d => {
+        // Limits are counted per account + network address in the shared database, so one
+        // person's wrong passwords never block another student. See backend/app.js for the address.
+        const email = clean(body.email, 150).toLowerCase();
+        const attemptKey = `${id}:${email}:${ip}`;
+        if (method === 'POST' && resource === 'auth') {
+            if (['login', 'reset'].includes(id) && await store.attempts(attemptKey) >= 8)
+                fail(429, 'Too many wrong attempts for this account. Please try again in 10 minutes.');
+            // High limit: a whole campus can share one Wi-Fi address.
+            if (['login', 'reset', 'register'].includes(id) && await store.hit(`all:${id}:${ip}`) > 200)
+                fail(429, 'Too many requests from this network. Please try again in 10 minutes.');
+        }
+        // Save a new photo first; it is removed again below if the report is not saved.
+        let newPhoto = '';
+        if (body.photo && ['POST', 'PATCH'].includes(method) && ['reports', 'admin'].includes(resource)) {
+            const u = auth(await store.read());
+            newPhoto = photoField(body, u.id);
+            await store.putPhoto(newPhoto, body.photo);
+        }
+        const before = new Set();
+        const usedPhotos = d => d.items.filter(x => x.status !== 'Deleted' && x.photoId).map(x => x.photoId);
+        let after = null;
+        const essential = resource !== 'reports' && id !== 'register';
+        const work = d => {
+            before.clear();
+            usedPhotos(d).forEach(x => before.add(x));
+            const value = handle(d);
+            after = new Set(usedPhotos(d));
+            return value;
+        };
+        const handle = d => {
             // AUTHENTICATION: student registration, login, password reset, and logout.
             if (method === 'POST' && resource === 'auth') {
-                const email = clean(body.email, 150).toLowerCase();
                 if (id === 'login') {
-                    const u = d.users.find(x => x.email === email);
+                    const u = d.users.find(findStudent(email));
                     if (!u || u.suspended || !verify(body.password, u.password))
-                        fail(401, 'Incorrect email or password, or account unavailable.');
+                        fail(401, 'Incorrect email or password, or account unavailable.', true);
                     return makeSession(d, u, body.remember);
                 }
                 if (id === 'register') {
@@ -368,9 +440,10 @@ export function createApi(store) {
                     if (body.password !== body.confirmPassword)
                         fail(400, 'Passwords do not match.');
                     const sid = studentID(body.studentId);
-                    if (d.users.some(x => x.email === email))
-                        fail(409, 'This email is already registered.');
-                    if (d.users.some(x => x.studentId === sid))
+                    // One person = one account: a second registration with the same email or ID is refused.
+                    if (d.users.some(findStudent(email)))
+                        fail(409, 'This email is already registered. Please sign in instead.');
+                    if (d.users.some(x => x.studentId === sid && !x.deletedAt))
                         fail(409, 'This student ID is already registered.');
                     const recoveryCode = randomBytes(16).toString('hex');
                     const u = {
@@ -383,9 +456,9 @@ export function createApi(store) {
                     };
                 }
                 if (id === 'reset') {
-                    const u = d.users.find(x => x.email === email);
+                    const u = d.users.find(findStudent(email));
                     if (!u || u.suspended || !verify(body.recoveryCode, u.recovery))
-                        fail(400, 'Invalid email or recovery code.');
+                        fail(400, 'Invalid email or recovery code.', true);
                     if (!passValid(body.password) || body.password !== body.confirmPassword)
                         fail(400, 'Use matching passwords with at least 8 characters, a letter and number.');
                     const recoveryCode = randomBytes(16).toString('hex');
@@ -443,9 +516,20 @@ export function createApi(store) {
                     };
                 }
             }
+            // PASSWORD: change it from the profile; every other device is signed out.
+            if (resource === 'password' && method === 'POST') {
+                if (!verify(body.currentPassword, u.password))
+                    fail(400, 'Your current password is incorrect.');
+                if (!passValid(body.password) || body.password !== body.confirmPassword)
+                    fail(400, 'Use matching passwords with at least 8 characters, a letter and number.');
+                u.password = passwordHash(body.password);
+                d.sessions = d.sessions.filter(s => s.userId !== u.id || s.hash === hashToken(token));
+                return {
+                    ok: true
+                };
+            }
             // PROFILE: update contact details without allowing email changes.
             if (resource === 'profile' && method === 'PATCH') {
-                const email = clean(body.email, 150).toLowerCase();
                 if (email !== u.email)
                     fail(400, 'University email changes require administrator assistance.');
                 u.contact = phone(body.contact);
@@ -484,7 +568,14 @@ export function createApi(store) {
                         verified(u);
                     if (old && draft && old.status !== 'Draft')
                         fail(409, 'Only drafts can be saved as drafts.');
-                    const f = fields(body, draft);
+                    const f = {
+                        ...fields(body, draft), photoId: photoField(body, u.id, old?.photoId)
+                    };
+                    const own = d.items.filter(i => i.owner === u.id && i.id !== id);
+                    if (draft && !old && own.filter(i => i.status === 'Draft').length >= MAX_DRAFTS)
+                        fail(409, `You already have ${MAX_DRAFTS} drafts. Submit or delete one first.`);
+                    if (!draft && own.filter(i => ['Pending', 'Published'].includes(i.status)).length >= MAX_OPEN_REPORTS)
+                        fail(409, `You already have ${MAX_OPEN_REPORTS} open reports.`);
                     if (!draft && !body.allowDuplicate && d.items.some(i => i.id !== id && i.owner === u.id && i.type === f.type && normalize(i.name) === normalize(f.name) && normalize(i.location) === normalize(f.location) && i.date?.slice(0, 10) === f.date.slice(0, 10) && ![
                         'Draft', 'Deleted', 'Resolved', 'Rejected'
                     ].includes(i.status)))
@@ -499,7 +590,7 @@ export function createApi(store) {
                     else
                         d.items.unshift(x);
                     if (!draft)
-                        note(d, u.id, `${x.name}: report submitted for review`);
+                        note(d, u.id, `${x.name}: report submitted for review`, 'item/' + x.id);
                     return {
                         ...publicItem(x), mine: true
                     };
@@ -519,7 +610,7 @@ export function createApi(store) {
                         id: 'CL-' + uid().slice(0, 8).toUpperCase(), itemId: x.id, userId: u.id, status: 'Pending verification', detail: '', pickup: '', createdAt: now()
                     };
                     d.claims.unshift(c);
-                    note(d, u.id, 'Claim awaiting verification');
+                    note(d, u.id, 'Claim awaiting verification', 'claims');
                     return claimView(d, c, u);
                 }
                 const c = d.claims.find(c => c.id === id && c.userId === u.id) || fail(404, 'Claim not found.');
@@ -545,7 +636,7 @@ export function createApi(store) {
                     else
                         c.lostId = '';
                     c.status = 'Awaiting review';
-                    note(d, u.id, 'Verification submitted for review');
+                    note(d, u.id, 'Verification submitted for review', 'claims');
                     return claimView(d, c, u);
                 }
             }
@@ -580,11 +671,13 @@ export function createApi(store) {
                         c.otp = null;
                     }
                     c.method = agreed;
-                    note(d, side === 'owner' ? x.owner : c.userId, 'Collection preference updated. Please choose your method.');
+                    note(d, side === 'owner' ? x.owner : c.userId, 'Collection preference updated. Please choose your method.', side === 'owner' ? 'handovers' : 'claims');
                 }
                 else if (op === 'Consent') {
                     if (c.method !== 'direct')
                         fail(409, 'Agree to direct collection first.');
+                    if (Object.values(c.confirmations).some(Boolean))
+                        fail(409, 'A handover is already confirmed. Undo the confirmation first.');
                     if (body.consent === true && !u.contact)
                         fail(400, 'Add your contact number to your profile first.');
                     c.consents[side] = body.consent === true;
@@ -595,6 +688,14 @@ export function createApi(store) {
                     c.confirmations[side] = true;
                     if (c.confirmations.owner && c.confirmations.finder)
                         finish(d, c, u);
+                    else
+                        note(d, partner.id, `${x.name}: the other student confirmed the handover. Please confirm it too.`, side === 'owner' ? 'handovers' : 'claims');
+                }
+                else if (op === 'Undo') {
+                    // Only possible before the other student confirms; after that the claim is completed.
+                    if (c.method !== 'direct' || !c.confirmations[side])
+                        fail(409, 'There is no confirmation to undo.');
+                    c.confirmations[side] = false;
                 }
                 else if (op === 'Regenerate') {
                     if (side !== 'owner' || c.method !== 'office' || !c.deposited)
@@ -614,9 +715,21 @@ export function createApi(store) {
                 admin(d);
                 const target = action, decision = body.decision;
                 const reason = clean(body.reason, 500);
+                if (id === 'settings') {
+                    const contact = clean(body.email, 150).toLowerCase();
+                    if (contact && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact))
+                        fail(400, 'Enter a valid support email or leave it empty.');
+                    d.settings = {
+                        whatsapp: clean(body.whatsapp, 30) ? phone(body.whatsapp) : '', email: contact
+                    };
+                    audit(d, u, 'settings', 'Support contact updated');
+                    return d.settings;
+                }
                 if (id === 'reports') {
                     if (method === 'POST') {
-                        const f = fields(body);
+                        const f = {
+                            ...fields(body), photoId: photoField(body, u.id)
+                        };
                         const owner = body.ownerId ? (d.users.find(s => s.id === body.ownerId && !s.suspended) || fail(400, 'Select an active report owner.')) : u;
                         const x = {
                             ...f, id: 'FI-' + uid().slice(0, 8).toUpperCase(), owner: owner.id, status: 'Pending', createdAt: now()
@@ -637,7 +750,7 @@ export function createApi(store) {
                         closeClaims(d, x, 'Report deleted');
                         x.status = 'Deleted';
                         x.deletedAt = now();
-                        x.photo = '';
+                        x.photoId = '';
                         x.privateDetail = '';
                         note(d, x.owner, `${x.name}: report removed. ${reason}`);
                         audit(d, u, x.id, 'Delete', reason);
@@ -656,7 +769,7 @@ export function createApi(store) {
                         Object.assign(x, fields({
                             ...x, ...body, type: body.type || x.type
                         }), {
-                            detailName: undefined, detailLocation: undefined, displayTime: undefined, updatedAt: now()
+                            photoId: photoField(body, u.id, x.photoId), detailName: undefined, detailLocation: undefined, displayTime: undefined, updatedAt: now()
                         });
                         if (x.status === 'Published')
                             publishMatches(d, x);
@@ -668,8 +781,9 @@ export function createApi(store) {
                         }[decision];
                         if (!status)
                             fail(400, 'Unknown status decision.');
-                        if (x.status === 'Draft')
-                            fail(409, 'Drafts must be submitted first.');
+                        // Approving here would silently cancel the student's approved claim.
+                        if (x.status === 'Awaiting Collection' && status === 'Published')
+                            fail(409, 'This item is already approved and awaiting collection. Manage it from Claims.');
                         if (x.status === 'Resolved' && decision !== 'Reopen')
                             fail(409, 'Reopen completed reports first.');
                         if (decision === 'Reopen' && x.status === 'Resolved') {
@@ -688,7 +802,7 @@ export function createApi(store) {
                         if (status === 'Published')
                             publishMatches(d, x);
                     }
-                    note(d, x.owner, `${x.name}: ${decision}. ${reason}`);
+                    note(d, x.owner, `${x.name}: ${decision}. ${reason}`, 'item/' + x.id);
                 }
                 else if (id === 'claims') {
                     const c = d.claims.find(c => c.id === target) || fail(404, 'Claim not found.');
@@ -704,16 +818,19 @@ export function createApi(store) {
                         const lost = c.lostId ? findItem(d, c.lostId) : null;
                         if (lost && (lost.owner !== c.userId || lost.status !== 'Published'))
                             fail(409, 'Linked lost report must be published.');
+                        for (const [person, label] of [[d.users.find(v => v.id === c.userId), 'claimant'], [d.users.find(v => v.id === x.owner), 'finder']])
+                            if (!person || person.suspended || person.deletedAt || !person.verified)
+                                fail(409, `The ${label}'s account must be active and verified first.`);
                         c.status = 'Approved';
                         x.status = 'Awaiting Collection';
                         if (lost)
                             lost.status = 'Awaiting Collection';
                         c.reason = reason;
-                        note(d, x.owner, `${x.name}: claim approved. Open Collections.`);
+                        note(d, x.owner, `${x.name}: claim approved. Open Collections.`, 'handovers');
                         for (const other of d.claims.filter(y => y.itemId === x.id && y.id !== c.id && active(y))) {
                             other.status = 'Rejected';
                             other.reason = 'Another claim was approved';
-                            note(d, other.userId, 'Another claim was approved for this item');
+                            note(d, other.userId, 'Another claim was approved for this item', 'claims');
                         }
                     }
                     else if ([
@@ -722,9 +839,9 @@ export function createApi(store) {
                         if (c.status === 'Handover completed' || c.status === 'Cancelled')
                             fail(409, 'Completed or cancelled claims cannot be reversed.');
                         if (c.status === 'Approved' && c.deposited)
-                            fail(409, 'Item is in office custody; complete or document a physical return before reversal.');
+                            fail(409, 'Item is in office custody. Use "Cancel collection" to record its return.');
                         if (c.status === 'Approved' && Object.values(c.confirmations || {}).some(Boolean))
-                            fail(409, 'A handover confirmation exists; resolve the dispute before reversal.');
+                            fail(409, 'A handover confirmation exists. Use "Complete collection" or "Cancel collection".');
                         release(d, c);
                         c.status = decision === 'Reject' ? 'Rejected' : 'Awaiting review';
                         c.reason = reason;
@@ -753,9 +870,22 @@ export function createApi(store) {
                             fail(409, 'Confirm office deposit first.');
                         finish(d, c, u);
                     }
+                    else if (decision === 'CompleteCollection' || decision === 'CancelCollection') {
+                        // Admin way out when only one student confirmed or a deposited item is never collected.
+                        if (c.status !== 'Approved' || !(c.deposited || Object.values(c.confirmations || {}).some(Boolean)))
+                            fail(409, 'Only a started collection can be resolved here.');
+                        if (decision === 'CompleteCollection')
+                            finish(d, c, u);
+                        else {
+                            release(d, c);
+                            c.status = 'Rejected';
+                            c.reason = reason;
+                            note(d, x.owner, `${x.name}: collection cancelled by admin. ${reason}`, 'handovers');
+                        }
+                    }
                     else
                         fail(400, 'Unknown claim decision.');
-                    note(d, c.userId, `${x.name}: ${decision}. ${reason}`);
+                    note(d, c.userId, `${x.name}: ${decisionText[decision] || decision}. ${reason}`, 'claims');
                 }
                 else if (id === 'students') {
                     const s = d.users.find(x => x.id === target && x.role === 'student') || fail(404, 'Student not found.');
@@ -768,6 +898,8 @@ export function createApi(store) {
                         if (decision === 'Delete') {
                             if (d.claims.some(c => c.status === 'Approved' && (c.userId === s.id || d.items.some(i => i.id === c.itemId && i.owner === s.id))))
                                 fail(409, 'Finish or resolve active collections before archiving an account.');
+                            for (const c of d.claims.filter(c => c.userId === s.id && active(c)))
+                                c.status = 'Cancelled';
                             s.deletedAt = now();
                             s.contact = '';
                             s.verified = false;
@@ -784,11 +916,25 @@ export function createApi(store) {
                         if (s.suspended)
                             d.sessions = d.sessions.filter(t => t.userId !== s.id);
                     }
+                    else if (decision === 'RecoveryCode') {
+                        // For a student who lost the recovery code: issued after an in-person ID check.
+                        if (s.deletedAt || s.suspended)
+                            fail(409, 'Restore this account first.');
+                        const recoveryCode = randomBytes(16).toString('hex');
+                        s.recovery = passwordHash(recoveryCode);
+                        note(d, s.id, 'A new password recovery code was issued by the administrator.', 'profile');
+                        audit(d, u, target, 'New recovery code', reason);
+                        return {
+                            ok: true, recoveryCode
+                        };
+                    }
                     else if (decision === 'Edit') {
+                        if (s.deletedAt)
+                            fail(409, 'Archived accounts cannot be edited.');
                         const email = clean(body.email, 150).toLowerCase(), sid = studentID(body.studentId);
                         if (!emailValid(email))
                             fail(400, 'Use an authorized university email.');
-                        if (d.users.some(x => x.id !== s.id && (x.email === email || x.studentId === sid)))
+                        if (d.users.some(x => x.id !== s.id && !x.deletedAt && (x.email === email || x.studentId === sid)))
                             fail(409, 'Email or student ID already used.');
                         if (s.email !== email || s.studentId !== sid) {
                             s.verified = false;
@@ -801,7 +947,7 @@ export function createApi(store) {
                     }
                     else
                         fail(400, 'Unknown student action.');
-                    note(d, s.id, `Account updated: ${decision}. ${reason}`);
+                    note(d, s.id, `Account updated: ${decision}. ${reason}`, 'profile');
                 }
                 else
                     fail(404, 'Unknown record type.');
@@ -811,7 +957,25 @@ export function createApi(store) {
                 };
             }
             fail(404, 'Endpoint not found.');
-        });
+        };
+        let result;
+        try {
+            result = await store.transact(work, essential);
+        }
+        catch (e) {
+            // Count only failed passwords / recovery codes, never successful sign-ins.
+            if (e.wrongSecret)
+                await store.hit(attemptKey);
+            if (newPhoto && !usedPhotos(await store.read()).includes(newPhoto))
+                await store.deletePhotos([newPhoto]);
+            throw e;
+        }
+        if (method === 'POST' && resource === 'auth' && ['login', 'reset'].includes(id))
+            await store.clearAttempts(attemptKey);
+        // Remove photos that no report uses any more.
+        const unused = [...before, newPhoto].filter(x => x && !after.has(x));
+        if (unused.length)
+            await store.deletePhotos(unused);
         if (result?.error && result?.status)
             fail(result.status, result.error);
         if (result?.sendEmail) {

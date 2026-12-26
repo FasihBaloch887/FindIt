@@ -28,32 +28,15 @@ app.disable('x-powered-by');
 app.use(express.json({
     limit: '1mb'
 }));
-const buckets = new Map();
+// Address of the visitor. On Vercel the request arrives through Vercel's proxy, so req.ip would be the
+// proxy (the same for everybody). Vercel itself sets x-real-ip and visitors cannot fake it.
+export const clientIp = req => (process.env.VERCEL === '1' && req.get('x-real-ip')) || req.ip || 'unknown';
 app.use('/api', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.set('X-Content-Type-Options', 'nosniff');
     try {
-        if (req.method === 'POST' && /^\/api\/(auth\/(login|register|reset)|email\/request)/.test(req.originalUrl)) {
-            const key = req.ip + ':' + req.path;
-            const t = Date.now();
-            if (buckets.size > 2000)
-                for (const [k, b] of buckets)
-                    if (b.until < t)
-                        buckets.delete(k);
-            const b = buckets.get(key);
-            if (b && b.until > t) {
-                if (++b.count > 15)
-                    return res.status(429).json({
-                        error: 'Too many attempts. Please try again in 10 minutes.'
-                    });
-            }
-            else
-                buckets.set(key, {
-                    until: t + 600000, count: 1
-                });
-        }
         const store = await getStore();
-        const result = await createApi(store)(req.method, req.originalUrl, req.body || {}, (req.get('authorization') || '').replace(/^Bearer /i, ''));
+        const result = await createApi(store)(req.method, req.originalUrl, req.body || {}, (req.get('authorization') || '').replace(/^Bearer /i, ''), clientIp(req));
         res.json(result);
     }
     catch (e) {

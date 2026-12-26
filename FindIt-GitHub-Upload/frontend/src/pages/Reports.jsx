@@ -1,20 +1,25 @@
 // Lost/found report forms, browse listings, saved drafts, and item details.
 import React from 'react';
-import { Actions, Badge, Button, Card, Field, ItemList, Workspace } from '../components/UI';
+import { Badge, Button, Card, Empty, Field, Icon, ItemCards, fmtDate } from '../components/UI';
 import { api } from '../api';
+import { compressPhoto } from '../photo';
 export const categories = [
     'Electronics', 'Bags', 'Books', 'Stationery', 'Clothing', 'ID cards', 'Keys', 'Other'
 ];
 export const blankReport = type => ({
     type, name: '', category: '', location: '', date: '', description: '', privateDetail: '', photo: ''
 });
+// A photo is sent only when it changed; otherwise the server keeps the saved one.
+const payload = ({ photo, photoId, ...form }, photoChanged) => photoChanged ? {
+    ...form, photo
+} : form;
 export class ReportForm extends React.Component {
     constructor(props) {
         super(props);
         this.state = {
             form: {
                 ...blankReport(props.type), ...props.draft
-            }, maxDate: new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 16), busy: false, error: ''
+            }, maxDate: new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 16), busy: false, error: '', photoChanged: false
         };
     }
     componentDidMount() {
@@ -40,7 +45,7 @@ export class ReportForm extends React.Component {
         this.setState(s => ({
             form: {
                 ...s.form, [key]: value
-            }
+            }, photoChanged: s.photoChanged || key === 'photo'
         }), () => {
             clearTimeout(this.draftTimer);
             if (!this.state.form.id || this.state.form.status === 'Draft')
@@ -54,13 +59,13 @@ export class ReportForm extends React.Component {
             this.draftTimer = setTimeout(() => this.autoSave(), 700);
             return;
         }
-        const f = this.state.form;
+        const f = this.state.form, { photoChanged } = this.state;
         if (f.id && f.status !== 'Draft')
             return;
         if (!f.name && !f.description && !f.location && !f.category && !f.photo && !f.date)
             return;
         this.autoPromise = api('reports' + (f.id ? '/' + f.id : ''), f.id ? 'PATCH' : 'POST', {
-            ...f, draft: true
+            ...payload(f, photoChanged), draft: true
         });
         try {
             const saved = await this.autoPromise;
@@ -68,7 +73,7 @@ export class ReportForm extends React.Component {
                 this.setState(s => ({
                     form: {
                         ...s.form, id: saved.id, status: 'Draft'
-                    }, draftMessage: 'Draft saved to your account.'
+                    }, photoChanged: s.photoChanged && s.form.photo !== f.photo, draftMessage: 'Draft saved to your account.'
                 }));
         }
         catch (e) {
@@ -86,30 +91,10 @@ export class ReportForm extends React.Component {
         if (!file)
             return;
         try {
-            if (![
-                'image/jpeg', 'image/png', 'image/webp'
-            ].includes(file.type))
-                throw new Error('Select a JPG, PNG or WebP image.');
-            if (file.size > 15 * 1024 * 1024)
-                throw new Error('Select an image smaller than 15 MB.');
-            const url = URL.createObjectURL(file);
-            try {
-                const im = new Image();
-                im.src = url;
-                await im.decode();
-                const scale = Math.min(1, 640 / Math.max(im.width, im.height));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.max(1, Math.round(im.width * scale));
-                canvas.height = Math.max(1, Math.round(im.height * scale));
-                canvas.getContext('2d').drawImage(im, 0, 0, canvas.width, canvas.height);
-                this.change('photo', canvas.toDataURL('image/jpeg', .65));
-                this.setState({
-                    error: ''
-                });
-            }
-            finally {
-                URL.revokeObjectURL(url);
-            }
+            this.change('photo', await compressPhoto(file));
+            this.setState({
+                error: ''
+            });
         }
         catch (err) {
             this.setState({
@@ -140,14 +125,14 @@ export class ReportForm extends React.Component {
             };
             try {
                 await api('reports' + (f.id ? '/' + f.id : ''), f.id ? 'PATCH' : 'POST', {
-                    ...f, draft
+                    ...payload(f, this.state.photoChanged), draft
                 });
             }
             catch (e) {
                 if (e.status !== 409 || !e.message.includes('duplicate') || !window.confirm(e.message + ' Continue anyway?'))
                     throw e;
                 await api('reports' + (f.id ? '/' + f.id : ''), f.id ? 'PATCH' : 'POST', {
-                    ...f, draft, allowDuplicate: true
+                    ...payload(f, this.state.photoChanged), draft, allowDuplicate: true
                 });
             }
             this.props.done(draft ? 'Draft saved.' : 'Report submitted successfully.');
@@ -159,34 +144,128 @@ export class ReportForm extends React.Component {
         }
     };
     render() {
-        const { type, go } = this.props;
-        const { form: f, busy, error } = this.state;
-        const lost = type === 'lost';
-        const submit = () => document.getElementById('report-form').requestSubmit();
-        return <Workspace description={`Item name • Category • ${lost ? 'Last seen location' : 'Found at location'} • Date & time ${type} • Description • ${lost ? 'Upload photos (optional).' : 'Upload item photo. Avoid revealing private identifying details.'}`} actions={<><Button disabled={busy} onClick={submit}>Submit {type} report</Button>{(!f.id || f.status === 'Draft') && <Button disabled={busy} onClick={() => this.save(true)}>Save draft</Button>}<Button onClick={() => go('reports')}>Cancel</Button></>}><Card className="form-card"><form id="report-form" onSubmit={e => {
-            e.preventDefault();
-            this.save(false);
-        }}>{error && <p className="error" role="alert">{error}</p>}{this.state.draftMessage && <p className="draft-message">{this.state.draftMessage}</p>}<Field label="Item name" placeholder="Enter item name" required value={f.name} onChange={e => this.change('name', e.target.value)} maxLength={120}/><Field label="Category"><select required value={f.category} onChange={e => this.change('category', e.target.value)}><option value="">Select category</option>{categories.map(c => <option key={c}>{c}</option>)}</select></Field><Field label={lost ? 'Last seen location' : 'Found at location'} placeholder="Building, room or campus area" required value={f.location} onChange={e => this.change('location', e.target.value)}/><Field label="Date & time (Pakistan time)" type="datetime-local" max={this.state.maxDate} required value={f.date} onChange={e => this.change('date', e.target.value)}/><Field label="Description"><textarea required value={f.description} placeholder="Public description; do not include private identifiers" maxLength={2000} onChange={e => this.change('description', e.target.value)}/></Field>{!lost && <Field label="Private identifying details (admin only)"><textarea value={f.privateDetail || ''} onChange={e => this.change('privateDetail', e.target.value)} placeholder="Unique mark or detail not shown publicly" maxLength={1000}/></Field>}<label className="upload">＋ Add item photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={this.photo}/></label>{f.photo && <div className="photo-preview"><img src={f.photo} alt="Item photo preview"/><button type="button" className="text-button" onClick={() => this.change('photo', '')}>Remove photo</button></div>}<Button type="submit" disabled={busy}>Submit {type} report</Button></form></Card></Workspace>;
+        const { type, go, verified } = this.props;
+        const { form: f, busy, error, draftMessage, maxDate } = this.state;
+        const lost = type === 'lost', draft = !f.id || f.status === 'Draft';
+        const set = key => e => this.change(key, e.target.value);
+        return <Card className="form-card">
+            <form onSubmit={e => {
+                e.preventDefault();
+                this.save(false);
+            }}>
+                {error && <p className="error" role="alert">{error}</p>}
+                {f.status === 'Published' && <p className="info">Editing sends this report back for review and closes its open claims.</p>}
+                <div className="field-row">
+                    <Field label="Item name" placeholder="e.g. Blue backpack" required value={f.name} onChange={set('name')} maxLength={120}/>
+                    <Field label="Category">
+                        <select required value={f.category} onChange={set('category')}>
+                            <option value="">Select category</option>
+                            {categories.map(c => <option key={c}>{c}</option>)}
+                        </select>
+                    </Field>
+                </div>
+                <div className="field-row">
+                    <Field label={lost ? 'Last seen location' : 'Found at location'} placeholder="Building, room or campus area" required value={f.location} onChange={set('location')} maxLength={150}/>
+                    <Field label="Date & time (Pakistan time)" type="datetime-local" max={maxDate} required value={f.date} onChange={set('date')}/>
+                </div>
+                <Field label="Public description" hint="Everyone can read this. Leave out details that prove ownership.">
+                    <textarea required value={f.description} placeholder="Colour, brand, size…" maxLength={2000} onChange={set('description')}/>
+                </Field>
+                {!lost && <Field label="Private identifying details" hint="Only you and the administrator can see this. It is used to check the owner's claim.">
+                    <textarea value={f.privateDetail || ''} onChange={set('privateDetail')} placeholder="A scratch, sticker, or what is inside" maxLength={1000}/>
+                </Field>}
+                <label className="upload">
+                    <Icon name="image"/>{f.photo ? 'Change photo' : 'Add a photo (optional)'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={this.photo}/>
+                </label>
+                {f.photo && <div className="photo-preview">
+                    <img src={f.photo} alt="Item preview"/>
+                    <button type="button" className="text-button" onClick={() => this.change('photo', '')}>Remove photo</button>
+                </div>}
+                <div className="actions form-actions">
+                    <Button type="submit" disabled={busy || !verified} title={verified ? '' : 'Available after your account is verified'}>Submit report</Button>
+                    {draft && <Button variant="secondary" disabled={busy} onClick={() => this.save(true)}>Save draft</Button>}
+                    <Button variant="ghost" onClick={() => go('reports')}>Cancel</Button>
+                    {draftMessage && <small className="draft-message">{draftMessage}</small>}
+                </div>
+                {!verified && <p className="info">You can save this as a draft and submit it after your account is verified.</p>}
+            </form>
+        </Card>;
     }
 }
-export function Browse({ items, search, category, filterOpen, filterType, setCategory, setFilterType, toggleFilter, go, view }) {
+export function Browse({ items, search, category, filterType, onSearch, setCategory, setFilterType, go, view }) {
+    const query = search.trim().toLowerCase();
     const filtered = items.filter(x => (!category || x.category === category) && (!filterType || x.type === filterType) && [
-        x.name, x.detailName, x.location, x.category, x.description
-    ].join(' ').toLowerCase().includes(search.toLowerCase()));
-    return <Workspace description="Search published campus reports by name, location, category or item type." actions={<><Button disabled={!filtered.length} onClick={() => view(filtered[0])}>View item details</Button><Button onClick={toggleFilter}>Filters</Button><Button onClick={() => go('lost')}>Report item</Button></>}>{filterOpen && <Card className="filters"><Field label="Category"><select value={category} onChange={e => setCategory(e.target.value)}><option value="">All categories</option>{categories.map(c => <option key={c}>{c}</option>)}</select></Field><Field label="Item type"><select value={filterType} onChange={e => setFilterType(e.target.value)}><option value="">All items</option><option value="lost">Lost</option><option value="found">Found</option></select></Field><Button onClick={() => {
-        setCategory('');
-        setFilterType('');
-    }}>Clear filters</Button></Card>}<ItemList items={filtered} onView={view}/></Workspace>;
+        x.name, x.location, x.category, x.description, x.id
+    ].join(' ').toLowerCase().includes(query));
+    return <>
+        <div className="toolbar">
+            <div className="tabs">
+                {[['', 'All items'], ['lost', 'Lost'], ['found', 'Found']].map(([value, label]) => <button key={label} className={filterType === value ? 'active' : ''} onClick={() => setFilterType(value)}>{label}</button>)}
+            </div>
+            <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
+                <option value="">All categories</option>
+                {categories.map(c => <option key={c}>{c}</option>)}
+            </select>
+            <span className="result-count">{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</span>
+        </div>
+        {filtered.length ? <ItemCards items={filtered} onView={view}/> : <Card>
+            <Empty title={items.length ? 'No items match your search' : 'No items published yet'}>
+                {items.length ? <Button variant="secondary" onClick={() => {
+                    onSearch('');
+                    setCategory('');
+                    setFilterType('');
+                }}>Clear search and filters</Button> : <Button onClick={() => go('lost')}>Report a lost item</Button>}
+            </Empty>
+        </Card>}
+    </>;
 }
 export function MyReports({ items, go, view }) {
-    const total = items.length, pending = items.filter(x => x.status === 'Pending').length, resolved = items.filter(x => x.status === 'Resolved').length;
-    return <Workspace description={`Total reports ${String(total).padStart(2, '0')} • Under review ${String(pending).padStart(2, '0')} • Resolved ${String(resolved).padStart(2, '0')}. View and manage your saved reports.`} actions={<><Button disabled={!items.length} onClick={() => view(items[0])}>View report</Button><Button onClick={() => go('lost')}>New report</Button><Button onClick={() => go('dashboard')}>Back to dashboard</Button></>}><ItemList items={items} onView={view}/></Workspace>;
+    const [status, setStatus] = React.useState('');
+    const list = items.filter(x => !status || x.status === status);
+    return <>
+        <div className="toolbar">
+            <div className="tabs">
+                {['', ...new Set(items.map(x => x.status))].map(s => <button key={s} className={status === s ? 'active' : ''} onClick={() => setStatus(s)}>
+                    {s || 'All'} ({items.filter(x => !s || x.status === s).length})
+                </button>)}
+            </div>
+            <Button onClick={() => go('lost')}><Icon name="plus" size={18}/>Report lost</Button>
+            <Button variant="secondary" onClick={() => go('found')}><Icon name="plus" size={18}/>Report found</Button>
+        </div>
+        {list.length ? <ItemCards items={list} onView={view} showStatus/> : <Card><Empty icon="list" title="No reports here yet"/></Card>}
+    </>;
 }
-export function ItemDetail({ item: x, go, claim, remove, edit }) {
+export function ItemDetail({ item: x, go, claim, remove, edit, admin }) {
     if (!x)
-        return <p>Loading item…</p>;
-    const claimable = x.type === 'found' && !x.mine && x.status === 'Published';
-    return <Workspace description={`${x.description} Category: ${x.category}. ${x.type === 'found' ? 'Ownership will be verified by campus admin.' : ''}`} actions={<>{claimable && <Button onClick={() => claim(x)}>Submit ownership claim</Button>}{x.mine && [
-        'Draft', 'Pending', 'Rejected', 'Published'
-    ].includes(x.status) && <Button onClick={() => edit(x)}>Edit report</Button>}{x.mine && x.status === 'Draft' && <Button onClick={() => remove(x)}>Delete draft</Button>}<Button onClick={() => go(x.mine ? 'reports' : 'browse')}>Back to {x.mine ? 'reports' : 'browse'}</Button></>}><Card className="detail-card"><Badge>{x.type === 'found' ? 'FOUND ITEM' : 'LOST ITEM'}</Badge><h2>{x.detailName || x.name || 'Untitled draft'}</h2><p>{x.detailLocation || x.location}</p><p>{x.description}</p>{x.photo && <img className="item-photo" src={x.photo} alt={x.name}/>} {claimable && <Button onClick={() => claim(x)}>This is mine — submit claim</Button>}{x.mine && <Badge>{x.status}</Badge>}</Card></Workspace>;
+        return <p className="loading">Loading item…</p>;
+    const claimable = !admin && x.type === 'found' && !x.mine && x.status === 'Published';
+    const editable = x.mine && ['Draft', 'Pending', 'Rejected', 'Published'].includes(x.status);
+    const back = admin ? 'manage/reports' : x.mine ? 'reports' : 'browse';
+    return <>
+        <button className="text-button back" onClick={() => go(back)}>← Back to {x.mine ? 'my reports' : admin ? 'reports' : 'browse'}</button>
+        <Card className="detail">
+            <div className="detail-photo">
+                {x.photo ? <img src={x.photo} alt={x.name}/> : <span className="no-photo"><Icon name="image" size={48}/>No photo</span>}
+            </div>
+            <div className="detail-body">
+                <div className="badges"><span className={'type-tag ' + x.type}>{x.type === 'found' ? 'Found' : 'Lost'}</span><Badge>{x.status}</Badge></div>
+                <h2>{x.name || 'Untitled draft'}</h2>
+                <p className="detail-text">{x.description || 'No description yet.'}</p>
+                <dl className="facts">
+                    <dt>Location</dt><dd>{x.location || '—'}</dd>
+                    <dt>Date</dt><dd>{fmtDate(x)}</dd>
+                    <dt>Category</dt><dd>{x.category || '—'}</dd>
+                    <dt>Report no.</dt><dd>{x.id}</dd>
+                    {x.privateDetail && <><dt>Private details</dt><dd>{x.privateDetail}</dd></>}
+                </dl>
+                <div className="actions">
+                    {claimable && <Button onClick={() => claim(x)}>This is mine</Button>}
+                    {!admin && editable && <Button onClick={() => edit(x)}>Edit report</Button>}
+                    {x.mine && x.status === 'Draft' && <Button variant="danger" onClick={() => remove(x)}>Delete draft</Button>}
+                </div>
+                {claimable && <p className="info">You will be asked for a private detail. The administrator checks it before approving your claim.</p>}
+            </div>
+        </Card>
+    </>;
 }

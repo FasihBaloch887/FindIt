@@ -1,7 +1,7 @@
 FINDIT 2.0 - WINDOWS LOCAL DEMO
-1. Extract ZIP to a new folder. Open FindIt folder in VS Code.
+1. Extract ZIP to a new folder. Open this folder in VS Code.
 2. Open PowerShell terminal and paste:
-   npm.cmd install; Copy-Item .env.example .env; $env:DATA_MODE='file'; $env:SEED_DEMO='true'; npm.cmd run dev
+   npm.cmd install; Copy-Item .env.example .env; npm.cmd run dev
 3. Open http://localhost:5173 (keep the terminal running).
 4. Student: student@uol.edu.pk / Student123!
    Finder: finder@uol.edu.pk / Finder123!

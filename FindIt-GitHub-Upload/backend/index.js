@@ -1,4 +1,4 @@
-// Local development server. Vercel uses api/[...route].js instead.
+// Local development server. Vercel uses the files in api/ instead.
 import express from 'express';
 import app, { getStore } from './app.js';
 import { fileURLToPath } from 'node:url';
