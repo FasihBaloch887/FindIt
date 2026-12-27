@@ -4,6 +4,10 @@ FindIt helps university students return lost belongings. Students report lost an
 
 Live site: https://find-it-ghin.vercel.app
 
+![Browse items](docs/screenshots/browse.png)
+
+More: [all screenshots](docs/screenshots), [problems found and fixed](docs/CHANGES.md), [API endpoints](docs/API.md)
+
 ## Technology
 
 | Part | Used for |
@@ -38,6 +42,7 @@ Live site: https://find-it-ghin.vercel.app
 | All rules: accounts, reports, matching, claims, admin | `backend/core.js` |
 | Database storage | `backend/store.js` |
 | Automated tests | `tests/` |
+| Documentation | `docs/` |
 
 ## Run it on your computer
 
