@@ -28,21 +28,13 @@ More: [all screenshots](docs/screenshots), [problems found and fixed](docs/CHANG
 
 ## Where is everything?
 
-| Feature | File |
-|---|---|
-| Page switching, login state, data loading | `frontend/src/App.jsx` |
-| Landing page, sign-in, dashboard, profile | `frontend/src/pages/Account.jsx` |
-| Report form, browse, item details | `frontend/src/pages/Reports.jsx` |
-| Claims and collections | `frontend/src/pages/Claims.jsx` |
-| Admin panel | `frontend/src/pages/Admin.jsx` |
-| Help page | `frontend/src/pages/Help.jsx` |
-| Shared layout and components | `frontend/src/components/` |
-| Requests to the API | `frontend/src/api.js` |
-| Express app | `backend/app.js` |
-| All rules: accounts, reports, matching, claims, admin | `backend/core.js` |
-| Database storage | `backend/store.js` |
-| Automated tests | `tests/` |
-| Documentation | `docs/` |
+| Folder | Content | Guide |
+|---|---|---|
+| `frontend/` | Everything the user sees (React) | [Page by page](frontend/README.md) |
+| `backend/` | Server, rules and database (Node.js, Express) | [Feature by feature](backend/README.md) |
+| `api/` | Small files that connect Vercel to the backend | |
+| `tests/` | Automated tests | |
+| `docs/` | Changes, API list and screenshots | [Changes](docs/CHANGES.md), [API](docs/API.md) |
 
 ## Run it on your computer
 

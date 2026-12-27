@@ -16,8 +16,8 @@ All project files are in [`FindIt-GitHub-Upload`](FindIt-GitHub-Upload).
 | Problems found and how each one was fixed | [CHANGES](FindIt-GitHub-Upload/docs/CHANGES.md) |
 | API endpoints | [API](FindIt-GitHub-Upload/docs/API.md) |
 | Screenshots | [Screenshots](FindIt-GitHub-Upload/docs/screenshots) |
-| User interface (React) | [`frontend/`](FindIt-GitHub-Upload/frontend) |
-| Server and business rules (Node.js, Express) | [`backend/`](FindIt-GitHub-Upload/backend) |
+| User interface (React), with a page-by-page guide | [`frontend/`](FindIt-GitHub-Upload/frontend) |
+| Server and rules (Node.js, Express), with a feature-by-feature guide | [`backend/`](FindIt-GitHub-Upload/backend) |
 | Vercel entry files | [`api/`](FindIt-GitHub-Upload/api) |
 | Automated tests | [`tests/`](FindIt-GitHub-Upload/tests) |
 
