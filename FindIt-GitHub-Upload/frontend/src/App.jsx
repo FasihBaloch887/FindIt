@@ -283,7 +283,8 @@ export default class App extends React.Component {
             this.notice(msg);
             this.load();
         };
-        if (!s.ready)
+        // Signed-in pages wait for the user; without one, navigate() opens the sign-in page.
+        if (!s.ready || (protectedRoutes.includes(base) && !s.user))
             content = <p>Loading FindIt…</p>;
         else if (s.error)
             content = <Card><p className="error">{s.error}</p><Button onClick={() => this.load()}>Try again</Button></Card>;

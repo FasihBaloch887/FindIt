@@ -29,9 +29,10 @@ export function createApi(store) {
         // Limits are counted per account + network address in the shared database, so one
         // person's wrong passwords never block another student. See backend/app.js for the address.
         const email = clean(body.email, 150).toLowerCase();
-        const attemptKey = `${id}:${email}:${ip}`;
+        // The second counter covers an attacker who keeps changing the network address.
+        const attemptKey = `${id}:${email}:${ip}`, accountKey = `${id}:${email}`;
         if (method === 'POST' && resource === 'auth') {
-            if (['login', 'reset'].includes(id) && await store.attempts(attemptKey) >= 8)
+            if (['login', 'reset'].includes(id) && (await store.attempts(attemptKey) >= 8 || await store.attempts(accountKey) >= 40))
                 fail(429, 'Too many wrong attempts for this account. Please try again in 10 minutes.');
             // High limit: a whole campus can share one Wi-Fi address.
             if (['login', 'reset', 'register'].includes(id) && await store.hit(`all:${id}:${ip}`) > 200)
@@ -71,8 +72,10 @@ export function createApi(store) {
         }
         catch (e) {
             // Count only failed passwords / recovery codes, never successful sign-ins.
-            if (e.wrongSecret)
+            if (e.wrongSecret) {
                 await store.hit(attemptKey);
+                await store.hit(accountKey);
+            }
             if (newPhoto && !usedPhotos(await store.read()).includes(newPhoto))
                 await store.deletePhotos([newPhoto]);
             throw e;

@@ -258,6 +258,19 @@ test('wrong passwords block only that account on that network, not other users',
     assert.ok((await login('finder', 'Finder123!', '1.1.1.1')).token);
     assert.ok((await login('student', 'Student123!', '2.2.2.2')).token);
 });
+test('changing the network address does not allow endless password guesses', async () => {
+    const x = await setup();
+    const login = (password, ip) => x.api('POST', '/api/auth/login', {
+        email: 'student@uol.edu.pk', password
+    }, '', ip);
+    for (let i = 0; i < 40; i++)
+        await assert.rejects(login('wrong', '1.1.1.' + i), {
+            status: 401
+        });
+    await assert.rejects(login('Student123!', '9.9.9.9'), {
+        status: 429
+    });
+});
 test('on Vercel each visitor has their own address', () => {
     const req = {
         ip: '127.0.0.1', get: name => name === 'x-real-ip' ? '39.40.1.2' : undefined

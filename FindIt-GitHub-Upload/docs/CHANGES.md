@@ -11,7 +11,7 @@ This version is the result of a full review of FindIt. Each fix in the first tab
 | 3 | Selecting Approve on an item awaiting collection silently rejected its approved claim. | The server refuses this and the button is no longer shown. | `backend/features/admin.js`: `changeReport` |
 | 4 | Photos were stored in the same 12 MB document as all other data. About 80 large photos could stop every save, including sign-in. | Photos have their own collection. Existing photos are moved automatically. Sign-in keeps working near the limit. | `backend/store.js`: `migratePhotos`, `transact` |
 | 5 | Anyone could register with an invented university email and see published items. | Items and photos are visible only after an administrator verifies the student. | `backend/helpers/records.js`: `requireVerified` |
-| 6 | The login limit could be shared by all visitors on Vercel, so one person could block others. | Wrong passwords are counted per account and network address, in the database. | `backend/core.js`: `attemptKey`; `backend/app.js`: `clientIp` |
+| 6 | The login limit could be shared by all visitors on Vercel, so one person could block others. | Wrong passwords are counted per account and network address, in the database. An account also has a total limit for attackers who change address. | `backend/core.js`: `attemptKey`; `backend/app.js`: `clientIp` |
 | 7 | The MongoDB package had a critical security advisory. | Updated to version 7.9 or later. | `package.json` |
 
 ## Smaller problems

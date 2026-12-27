@@ -74,7 +74,7 @@ Use three browser profiles so that all three accounts stay signed in.
 - **Accounts:** a second registration with the same email or student ID is refused. The same account can be signed in on several devices.
 - **Verification:** unverified accounts can save drafts only.
 - **Passwords** are stored as salted scrypt hashes, never as text. Login tokens and recovery codes are hashed too.
-- **Wrong passwords:** 8 wrong attempts block that account from that network address for 10 minutes. Other students are not affected.
+- **Wrong passwords:** 8 wrong attempts block that account from that network address for 10 minutes. A total of 40 from any address also blocks it. Other students are not affected.
 - **Phone numbers** are visible to the other student only after claim approval and consent from both.
 - **Photos** are compressed in the browser and stored in their own collection.
 
